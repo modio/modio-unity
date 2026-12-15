@@ -64,6 +64,7 @@ namespace Modio.API
 			AotHelper.EnsureList<MonetizationTeamAccountsObject>();
 			AotHelper.EnsureList<MultipartUploadObject>();
 			AotHelper.EnsureList<MultipartUploadPartObject>();
+			AotHelper.EnsureList<OAuthTokenObject>();
 			AotHelper.EnsureList<PaymentMethodObject>();
 			AotHelper.EnsureList<RatingObject>();
 			AotHelper.EnsureList<TeamMemberObject>();

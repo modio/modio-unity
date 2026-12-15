@@ -95,5 +95,7 @@ namespace Modio.Mods
             if (translations.TryGetValue(ModioAPI.LanguageCodeResponse, out string translation))
                 NameLocalized = translation;
         }
+
+        public override string ToString() => NameLocalized;
     }
 }

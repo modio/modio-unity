@@ -25,6 +25,8 @@ namespace Modio.API
 
                 using var request = ModioAPIRequest.New($"/external/steamauth", ModioAPIRequestMethod.Post, ModioAPIRequestContentType.FormUrlEncoded);
 
+                request.Options.MarkContainsCredentials();
+
                 request.Options.AddBody(body);
 
                 return await _apiInterface.GetJson(request);
@@ -42,6 +44,8 @@ namespace Modio.API
                 if (!IsInitialized()) return (new Error(ErrorCode.API_NOT_INITIALIZED), null);
 
                 using var request = ModioAPIRequest.New($"/external/steamauth", ModioAPIRequestMethod.Post, ModioAPIRequestContentType.FormUrlEncoded);
+
+                request.Options.MarkContainsCredentials();
 
                 request.Options.AddBody(body);
 

@@ -52,6 +52,14 @@ namespace Modio.Unity
 
         protected override bool ReceiveData(byte[] dataReceived, int dataLength)
         {
+            // Nothing will read the stream once its reader has disposed it, so stop the download instead of
+            // buffering the rest of it
+            if (_streamBuffer.IsDisposed && !_cancellationTokenSource.IsCancellationRequested)
+            {
+                ModioLog.Verbose?.Log("Download stream was disposed before the download finished; aborting it.");
+                _cancellationTokenSource.Cancel();
+            }
+
             if(_cancellationTokenSource.Token.IsCancellationRequested){
                 _callingRequest?.Abort();
                 _streamBuffer.Flush();
@@ -111,9 +119,21 @@ namespace Modio.Unity
             // so bail out rather than dereferencing a disposed request and throwing a NRE.
             if (_callingRequest == null)
                 return;
-            
+
             if (_callingRequest.result == UnityWebRequest.Result.Success)
                 return;
+
+            // An HTTP error is not a transport failure: the response still carries a body, and for mod.io
+            // that body is the JSON error object the caller parses to build the real Error (and to spot an
+            // expired token so it can re-authenticate). Unity doesn't call CompleteContent for these, so
+            // close the stream here and let the reader drain what ReceiveData buffered. Poisoning it
+            // instead would race the reader and lose the error.
+            if (_callingRequest.result == UnityWebRequest.Result.ProtocolError)
+            {
+                _hasReceivedHeaders.TrySetResult(true);
+                _streamBuffer.Complete();
+                return;
+            }
 
             //If this hasn't already been set, we've failed to get headers
             _hasReceivedHeaders.TrySetResult(false);
@@ -151,16 +171,31 @@ namespace Modio.Unity
             readonly ConcurrentQueue<BufferChunk> _dataQueue = new ConcurrentQueue<BufferChunk>();
             readonly CancellationToken _shutdownToken;
             internal readonly AsyncAutoResetEvent Signal = new AsyncAutoResetEvent();
+
+            // Write runs on the main thread and Dispose wherever the reader finishes, so both take this lock to
+            // make sure no chunk is queued after Dispose has freed the queue
+            readonly object _queueLock = new object();
+            volatile bool _disposed;
+
+            /// <summary>True once the reader has disposed the stream; data written after that is dropped.</summary>
+            internal bool IsDisposed => _disposed;
             
             internal ChunkedStreamBuffer(CancellationToken shutdownToken) => _shutdownToken = shutdownToken;
 
             protected override void Dispose(bool disposing)
             {
                 ModioLog.Verbose?.Log("Disposing ChunkedStreamBuffer and its data chunks.");
-                while (_dataQueue.TryDequeue(out BufferChunk data))
-                    data.Dispose();
 
-                _dataQueue.Clear();
+                lock (_queueLock)
+                {
+                    _disposed = true;
+
+                    while (_dataQueue.TryDequeue(out BufferChunk data))
+                        data.Dispose();
+
+                    _dataQueue.Clear();
+                }
+
                 Signal.Set();
             }
 
@@ -254,13 +289,18 @@ namespace Modio.Unity
             /// <inheritdoc />
             public override void Write(byte[] buffer, int offset, int count)
             {
-                // If the cancellation token is requested, we stop writing data
-                if (_shutdownToken.IsCancellationRequested)
-                    return;
-                int bytesToWrite = Math.Min(buffer.Length, count);
-                var data = new NativeArray<byte>(bytesToWrite, Allocator.Persistent);
-                NativeArray<byte>.Copy(buffer, offset, data, 0, bytesToWrite - offset);
-                _dataQueue.Enqueue(new BufferChunk(data, 0));
+                lock (_queueLock)
+                {
+                    // Once cancelled or disposed nothing will read or free the data, so don't queue it
+                    if (_shutdownToken.IsCancellationRequested || _disposed)
+                        return;
+
+                    int bytesToWrite = Math.Min(buffer.Length, count);
+                    var data = new NativeArray<byte>(bytesToWrite, Allocator.Persistent);
+                    NativeArray<byte>.Copy(buffer, offset, data, 0, bytesToWrite - offset);
+                    _dataQueue.Enqueue(new BufferChunk(data, 0));
+                }
+
                 Signal.Set();
 
             }

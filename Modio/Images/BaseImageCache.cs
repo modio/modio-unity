@@ -2,8 +2,8 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
-using Modio.Errors;
 using Modio.Extensions;
+using Modio.FileIO;
 
 namespace Modio.Images
 {
@@ -16,7 +16,8 @@ namespace Modio.Images
         {
             if(!shouldCache)
             {
-                ModioClient.DataStorage.DeleteCachedImage(new Uri(image.Url));
+                if (ModioServices.TryResolve(out IModioDataStorage dataStorage))
+                    dataStorage.DeleteCachedImage(new Uri(image.Url)).ForgetTaskSafely();
                 PendingDiskSaves.Remove(image);
                 return;
             }
@@ -76,7 +77,7 @@ namespace Modio.Images
             {
                 var loadFromCached = await LoadFromDiskCache(uri);
                 
-                if(error.Code != ErrorCode.SHUTTING_DOWN)
+                if(!error.IsSilent)
                     ModioLog.Warning?.Log($"Error downloading file at {uri.Url}: {error}");
                 
                 _ongoingDownloads.Remove(uri);
@@ -92,9 +93,9 @@ namespace Modio.Images
             _cache[uri] = (Error.None, downloadedImage);
             _ongoingDownloads.Remove(uri);
 
-            if (PendingDiskSaves.Contains(uri))
+            if (PendingDiskSaves.Contains(uri) && ModioServices.TryResolve(out IModioDataStorage dataStorage))
             {
-                ModioClient.DataStorage.WriteCachedImage(new Uri(uri.Url), rawBytes);
+                dataStorage.WriteCachedImage(new Uri(uri.Url), rawBytes).ForgetTaskSafely();
                 PendingDiskSaves.Remove(uri);
             }
             
@@ -103,9 +104,11 @@ namespace Modio.Images
 
         async Task<T> LoadFromDiskCache(ImageReference imageReference)
         {
+            if (!ModioServices.TryResolve(out IModioDataStorage dataStorage)) return null;
+
             var uri = new Uri(imageReference.Url);
 
-            (Error error, byte[] result) = await ModioClient.DataStorage.ReadCachedImage(uri);
+            (Error error, byte[] result) = await dataStorage.ReadCachedImage(uri);
 
             if (error) return null;
 
@@ -137,10 +140,10 @@ namespace Modio.Images
 
             T cachedImage = GetCachedImage(imageReference);
 
-            if (cachedImage == null) return false;
+            if (cachedImage == null || !ModioServices.TryResolve(out IModioDataStorage dataStorage)) return false;
             
             byte[] bytes = ConvertToBytes(cachedImage);
-            ModioClient.DataStorage.WriteCachedImage(uri, bytes).ForgetTaskSafely();
+            dataStorage.WriteCachedImage(uri, bytes).ForgetTaskSafely();
             return true;
 
         }

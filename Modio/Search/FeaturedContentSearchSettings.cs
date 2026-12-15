@@ -58,13 +58,21 @@ namespace Modio.Search
                     case "revenue_type" when int.TryParse(value, out int revenueType):
                         FilterRevenueType = (RevenueType)revenueType;
                         break;
-                    case "mature_content" when int.TryParse(value, out int matureContentType):
+                    //not currently returned from the API, but keeping support in case it's added in the future
+                    case "maturity_option-bitwise-and" when int.TryParse(value, out int matureContentType):
                         MatureContentFilter = (MatureContentFilter)matureContentType;
                         break;
-                    //TODO: Potentially add support to rest of plugin if desired. For now, suppress warning (these are known things we don't support)
+                    //TODO: Potentially add support to rest of plugin if desired. For now, suppress warning (these are known things we don't support within the UI)
                     // We still get the intended experience if a user clicks "view more"
                     case "submitted_by_display_name":
                     case "timespan":
+                    case "tags-in":
+                    // Placements only store maturity exclusions, always with one of these operators.
+                    // MatureContentFilter is an include (bitwise-and) filter, so pass these through to the server as-is
+                    case "maturity_option-bitwise-not":
+                    case "maturity_option-not":
+                    case "maturity_option-in":
+                    case "maturity_option-not-in":
                         _unknownFilters ??= new Dictionary<string, string>();
                         _unknownFilters[key] = value;
                         break;
@@ -80,8 +88,8 @@ namespace Modio.Search
 
         bool TryParseSortBy(string value, out bool isAscending, out SortModsBy sortModsBy)
         {
-            isAscending = value.StartsWith("-");
-            value = isAscending ? value[1..] : value;
+            isAscending = !value.StartsWith("-");
+            value = isAscending ? value : value[1..];
 
             SortModsBy invalid = (SortModsBy)-1;
 

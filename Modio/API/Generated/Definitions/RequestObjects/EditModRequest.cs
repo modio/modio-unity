@@ -36,6 +36,8 @@ namespace Modio.API.SchemaDefinitions{
         internal readonly long? MaturityOption;
         /// <summary>Community features enabled for this mod</summary> 
         internal readonly long? CommunityOptions;
+        /// <summary>Credit options enabled for this mod</summary>
+        internal readonly long? CreditOptions;
         /// <summary>Metadata that accepts any string-based arbitrary value, up to a maximum of 50,000 characters.</summary>
         internal readonly string? MetadataBlob;
         /// <summary>When providing this attribute, if the input array contains tags, they will entirely replace any existing tags assigned to the mod. If an empty array is passed, all currently assigned tags will be removed. If null or omitted, no changes will be made to the assigned tags.</summary>
@@ -57,6 +59,7 @@ namespace Modio.API.SchemaDefinitions{
         /// <param name="visible">Visibility of the mod (best if this field is controlled by mod admins, see [status and visibility](#status-amp-visibility) for details):<br/><br/>__0__ = Hidden<br/>__1__ = Public</param>
         /// <param name="maturity_option">Mature content found in this mod.<br/><br/>__NOTE:__ The value of this field will default to 0 unless the parent game allows you to flag mature content (see `maturity_options` field in [Game Object](#game-object)).<br/><br/>__0__ = None set<br/>__1__ = Alcohol<br/>__2__ = Drugs<br/>__4__ = Violence<br/>__8__ = Explicit<br/>__?__ = Add the options you want together, to enable multiple options (see [BITWISE fields](#bitwise-and-bitwise-and))</param>
         /// <param name="community_options">Community features enabled for this mod:<br/><br/>__0__ = All the options below are disabled<br/>__1__ = Enable comments<br/>__64__ = Enable previews<br/>__128__ = Enable preview URLs<br/>__1024__ = Allow dependencies<br/>__?__ = Add the options you want together, to enable multiple options (see [BITWISE fields](#bitwise-and-bitwise-and))</param>
+        /// <param name="credit_options">Credit options enabled for this mod:<br/><br/>__0__ = All the options are disabled<br/>__1__ = Show credits section<br/>__2__ = Mark with original or permitted assets<br/>__4__ = Allow redistribution with credit<br/>__8__ = Allow porting with credit<br/>__16__ = Allow patching without credit<br/>__32__ = Allow patching with credit<br/>__64__ = Allow patching with permission<br/>__128__ = Allow repackaging without credit<br/>__256__ = Allow repackaging with credit<br/>__512__ = Allow repackaging with permission<br/>__1024__ = Allow users to resell<br/>__?__ = Add the options you want together, to enable multiple options (see [BITWISE fields](#bitwise-and-bitwise-and))</param>
         /// <param name="metadataBlob">Metadata that accepts any string-based arbitrary value, up to a maximum of 50,000 characters.</param>
         /// <param name="tags">When providing this attribute, if the input array contains tags, they will entirely replace any existing tags assigned to the mod. If an empty array is passed, all currently assigned tags will be removed. If null or omitted, no changes will be made to the assigned tags.</param>
         [JsonConstructor]
@@ -70,6 +73,7 @@ namespace Modio.API.SchemaDefinitions{
             long? visible,
             long? maturity_option,
             long? community_options,
+            long? credit_options,
             string? metadataBlob,
             string[]? tags,
             long? monetizationOptions,
@@ -86,6 +90,7 @@ namespace Modio.API.SchemaDefinitions{
             Visible = visible;
             MaturityOption = maturity_option;
             CommunityOptions = community_options;
+            CreditOptions = credit_options;
             MetadataBlob = metadataBlob;
             Tags = tags;
             MonetizationOptions = monetizationOptions;
@@ -106,6 +111,7 @@ namespace Modio.API.SchemaDefinitions{
             if (Visible != null) _bodyParameters.Add("visible", Visible);
             if (MaturityOption != null) _bodyParameters.Add("maturity_option", MaturityOption);
             if (CommunityOptions != null) _bodyParameters.Add("community_options", CommunityOptions);
+            if (CreditOptions != null) _bodyParameters.Add("credit_options", CreditOptions);
             if (!string.IsNullOrEmpty(MetadataBlob)) _bodyParameters.Add("metadata_blob", MetadataBlob);
             if (Tags != null)
             {   

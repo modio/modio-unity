@@ -37,6 +37,7 @@ namespace Modio.Unity.UI.Input
         {
             var inputPromptDisplayInfo = ModioUIInput.GetInputPromptDisplayInfo(_action);
             inputPromptDisplayInfo.OnUpdated += DisplayInfoUpdated;
+            ModioUIInput.SwappedTouchInput += OnSwappedTouchInput;
             DisplayInfoUpdated(inputPromptDisplayInfo);
         }
 
@@ -44,7 +45,10 @@ namespace Modio.Unity.UI.Input
         {
             var inputPromptDisplayInfo = ModioUIInput.GetInputPromptDisplayInfo(_action);
             inputPromptDisplayInfo.OnUpdated -= DisplayInfoUpdated;
+            ModioUIInput.SwappedTouchInput -= OnSwappedTouchInput;
         }
+
+        void OnSwappedTouchInput(bool isTouch) => DisplayInfoUpdated(ModioUIInput.GetInputPromptDisplayInfo(_action));
 
         public void PressedAction()
         {
@@ -57,7 +61,9 @@ namespace Modio.Unity.UI.Input
             {
                 SetElementsVisible(false, false);
             }
-            else if (_hideIfController && ModioUIInput.IsUsingGamepad ||
+            // Touch overrides "hide if controller" so pointer-only affordances (close buttons, gallery arrows)
+            // appear on platforms locked to controller mode, e.g. Switch 2 handheld
+            else if (_hideIfController && ModioUIInput.IsUsingGamepad && !ModioUIInput.IsUsingTouch ||
                      _hideIfNotController && !ModioUIInput.IsUsingGamepad)
             {
                 SetElementsVisible(false, false);
@@ -65,7 +71,8 @@ namespace Modio.Unity.UI.Input
             else if (info.Icons?.Count > 0)
             {
                 SetElementsVisible(false, true);
-                _image.sprite = info.Icons[0];
+                // Some prompts (e.g. CloseButton) have no image, as they only use the prompt for visibility
+                if (_image != null) _image.sprite = info.Icons[0];
             }
             else if (info.TextPrompts?.Count > 0)
             {

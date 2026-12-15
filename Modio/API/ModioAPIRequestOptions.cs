@@ -15,6 +15,25 @@ namespace Modio.API
         internal Dictionary<string, string> QueryParameters { get; } = new Dictionary<string, string>();
         internal Dictionary<string, string> HeaderParameters { get; } = new Dictionary<string, string>();
         internal bool RequiresAuthentication { get; private set; }
+        /// <summary>The request body and its successful response hold credentials or personal data, ie; platform
+        /// tokens, security codes, email addresses, or the access and refresh tokens returned. The response is not
+        /// logged, and the request is logged by <see cref="DescribeCredentialBody"/>.</summary>
+        internal bool ContainsCredentials { get; private set; }
+
+        internal const string CREDENTIALS_OMITTED = "(body omitted: contains credentials)";
+
+        // Form fields of credential requests that are safe to log, as they help debug a failed login. Any other
+        // field's value is omitted, so a credential field added later is never logged by mistake.
+        static readonly HashSet<string> LoggableCredentialFormFields = new HashSet<string>
+        {
+            "date_expires",
+            "device",
+            "display_name_portal",
+            "env",
+            "grant_type",
+            "monetization_account",
+            "terms_agreed",
+        };
 
         internal Dictionary<string, string> FormParameters { get; } = new Dictionary<string, string>();
 
@@ -33,6 +52,7 @@ namespace Modio.API
         public void Dispose()
         {
             RequiresAuthentication = false;
+            ContainsCredentials = false;
             HeaderParameters.Clear();
             QueryParameters.Clear();
             FormParameters.Clear();
@@ -61,6 +81,28 @@ namespace Modio.API
         }
 
         public void RequireAuthentication() => RequiresAuthentication = true;
+
+        internal void MarkContainsCredentials() => ContainsCredentials = true;
+
+        /// <summary>Describes a credential request's body for logging. Lists every form field, but shows only the
+        /// length of values not known to be safe, which still shows an empty or truncated token.</summary>
+        internal string DescribeCredentialBody()
+        {
+            if (FormParameters.Count == 0) return CREDENTIALS_OMITTED;
+
+            var builder = new StringBuilder();
+
+            foreach ((string key, string value) in FormParameters)
+            {
+                builder.AppendLine(
+                    LoggableCredentialFormFields.Contains(key)
+                        ? $"{key}: {value}"
+                        : $"{key}: (omitted, {value?.Length ?? 0} chars)"
+                );
+            }
+
+            return builder.ToString();
+        }
 
         static string ParameterToString(object value)
         {

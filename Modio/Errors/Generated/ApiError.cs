@@ -41,6 +41,8 @@ namespace Modio.Errors
         CANNOT_VERIFY_EXTERNAL_CREDENTIALS = ErrorCode.CANNOT_VERIFY_EXTERNAL_CREDENTIALS,
         /// <inheritdoc cref="ErrorCode.USER_NO_ACCEPT_TERMS_OF_USE" />
         USER_NO_ACCEPT_TERMS_OF_USE = ErrorCode.USER_NO_ACCEPT_TERMS_OF_USE,
+        /// <inheritdoc cref="ErrorCode.TOKEN_NOT_REFRESHABLE" />
+        TOKEN_NOT_REFRESHABLE = ErrorCode.TOKEN_NOT_REFRESHABLE,
         /// <inheritdoc cref="ErrorCode.OPEN_IDNOT_CONFIGURED" />
         OPEN_IDNOT_CONFIGURED = ErrorCode.OPEN_IDNOT_CONFIGURED,
         /// <inheritdoc cref="ErrorCode.BINARY_FILE_CORRUPTED" />

@@ -70,9 +70,16 @@ namespace Modio.Unity.UI.Input
         public static Func<Vector2> RawCursorProvider;
 
         public static bool IsUsingGamepad { get; private set; }
+        /// <summary>
+        /// True while the most recent input came from a touchscreen. Tracked independently of
+        /// <see cref="IsUsingGamepad"/> so console platforms can keep showing controller glyphs
+        /// while also showing touch affordances (e.g. close buttons).
+        /// </summary>
+        public static bool IsUsingTouch { get; private set; }
         public static bool SuppressNoInputListenerWarning { get; set; }
         public static bool AnyBindingsExist { get; private set; }
         public static event Action<bool> SwappedControlScheme;
+        public static event Action<bool> SwappedTouchInput;
 
         public enum ModioAction
         {
@@ -176,6 +183,14 @@ namespace Modio.Unity.UI.Input
         {
             IsUsingGamepad = isController;
             SwappedControlScheme?.Invoke(isController);
+        }
+
+        public static void TouchInputChanged(bool isTouch)
+        {
+            if (IsUsingTouch == isTouch) return;
+
+            IsUsingTouch = isTouch;
+            SwappedTouchInput?.Invoke(isTouch);
         }
 
         public static void SetButtonPrompts(ModioAction action, List<string> textPrompts, List<Sprite> icons)
