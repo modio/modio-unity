@@ -8,16 +8,16 @@ using Modio.Extensions;
 namespace Modio.Mods
 {
     public class GameData
-    {   
-
+    {
         public GameTagCategory[] Categories;
         public GameTagCategory[] CollectionCategories;
         public string CurrencyName;
         public GameCommunityOptions CommunityOptions;
+        public GameDependencyOptions DependencyOption;
         public GameMonetizationOptions MonetizationOptions;
+        public ModioAPI.Platform[] Platforms;
         public ModioFeaturedContent[] FeaturedContent;
-        
-        
+
         bool _hasFetchedWeb;
 
         static GameData _cachedGameData;
@@ -74,6 +74,14 @@ namespace Modio.Mods
             gameData.CurrencyName = gameObject.Value.TokenName;
             gameData.CommunityOptions = (GameCommunityOptions)gameObject.Value.CommunityOptions;
             gameData.MonetizationOptions = (GameMonetizationOptions)gameObject.Value.MonetizationOptions;
+            gameData.DependencyOption = (GameDependencyOptions)gameObject.Value.DependencyOption;
+
+            gameData.Platforms = gameObject.Value.Platforms
+                                           .Select(platform => ModioAPI.PlatformFromHeader(platform.Platform))
+                                           .ToArray();
+
+            if (gameData.DependencyOption > 0)
+                gameData.CommunityOptions |= GameCommunityOptions.AllowDependencies;
             
             
             gameData.FeaturedContent = gameObject.Value.Placements?.Select(placement => new ModioFeaturedContent(placement)).OrderBy(p=> p.DisplayPosition).ToArray() ?? Array.Empty<ModioFeaturedContent>();
@@ -81,7 +89,7 @@ namespace Modio.Mods
             gameData._hasFetchedWeb = true;
 
             SetGameData(gameData).ForgetTaskSafely();
-            
+
             return (Error.None, gameData);
         }
 

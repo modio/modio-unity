@@ -117,7 +117,7 @@ namespace Modio.Mods
             {
                 (Error readCacheError, GameData cachedGameData) = await GameData.GetGameDataFromDisk();
                 
-                if (readCacheError)
+                if (readCacheError || (cachedGameData.Categories?.Length ?? 0) == 0)
                 {
                     //Note we return the web error, not the cache error, as that's more useful
                     return (error, Array.Empty<GameTagCategory>());
@@ -160,7 +160,7 @@ namespace Modio.Mods
             {
                 (Error readCacheError, GameData cachedGameData) = await GameData.GetGameDataFromDisk();
                 
-                if (readCacheError || cachedGameData.CollectionCategories?.Length == 0)
+                if (readCacheError || (cachedGameData.CollectionCategories?.Length ?? 0) == 0)
                 {
                     //Note we return the web error, not the cache error, as that's more useful
                     return (error, Array.Empty<GameTagCategory>());

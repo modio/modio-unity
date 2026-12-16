@@ -56,7 +56,7 @@ namespace Modio.Users
         public ModRepository ModRepository { get; private set; }
         public ModCollectionRepository ModCollectionRepository { get; private set; }
         public ModioAPI.Portal AuthenticatedPortal { get; private set; }
-        public Task DelayedSyncTasks { get; private set; }
+        public Task DelayedSyncTasks { get; private set; } = Task.CompletedTask;
 
         readonly Authentication _authentication;
         bool _needsSavingToDisk;
@@ -185,11 +185,17 @@ namespace Modio.Users
 
             //For now just store the OAuthToken, we'll clarify if we're actually authenticated in Sync()
             _authentication.OAuthToken = userObject.AuthToken;
+            _authentication.RefreshToken = userObject.RefreshToken;
 
             OnUserChanged?.Invoke(this);
         }
 
-        public async Task ApplyAuthenticationAsync(string oAuthToken, bool sync)
+        public Task ApplyAuthenticationAsync(string oAuthToken, bool sync)
+            => ApplyAuthenticationAsync(oAuthToken, null, sync);
+
+        /// <param name="refreshToken">Only provided by auth flows that support refreshing, ie; email. Any other
+        /// flow clears it, as a stored refresh token belongs to the session being replaced.</param>
+        internal async Task ApplyAuthenticationAsync(string oAuthToken, string refreshToken, bool sync)
         {
             IsUpdating = true;
             // At this point a local account had definitely been chosen, so we're best off rechecking if a user file
@@ -205,6 +211,7 @@ namespace Modio.Users
             }
             
             _authentication.OAuthToken = oAuthToken;
+            _authentication.RefreshToken = refreshToken;
             HasAcceptedTermsOfUse = true;
             bool hasAuthenticated = IsAuthenticated;
             IsAuthenticated = true;
@@ -230,7 +237,67 @@ namespace Modio.Users
         }
 
         internal string GetAuthToken() => _authentication.OAuthToken;
-        
+
+        /// <summary>
+        /// Exchanges the stored refresh token for a new access token, extending the session without the user
+        /// re-authenticating. Only email authentication issues refresh tokens.
+        /// </summary>
+        /// <param name="rejectedAuthToken">The access token the server rejected. If it has already been replaced,
+        /// another request refreshed the session first, so we don't spend the new single-use refresh token.</param>
+        /// <returns><see cref="Error.None"/> if the caller can retry its request with the current access token.</returns>
+        internal async Task<Error> RefreshAuthentication(string rejectedAuthToken)
+        {
+            if (rejectedAuthToken != _authentication.OAuthToken)
+                return Error.None;
+
+            if (string.IsNullOrEmpty(_authentication.RefreshToken))
+                return new Error(ErrorCode.USER_NOT_AUTHENTICATED);
+
+            ModioLog.Verbose?.Log($"Refreshing access token for {LocalUserId}");
+
+            string sentRefreshToken = _authentication.RefreshToken;
+
+            (Error error, OAuthTokenObject? tokenObject) = await ModioAPI.Authentication.RefreshAccessToken(
+                new RefreshAccessTokenRequest(sentRefreshToken)
+            );
+
+            // The user logged out or authenticated again while we waited, so this result belongs to a replaced session
+            if (Current != this
+                || _authentication.RefreshToken != sentRefreshToken
+                || _authentication.OAuthToken != rejectedAuthToken)
+                return Error.None;
+
+            if (error)
+            {
+                // Only a rejection from the server means the refresh token will never work. Anything else, ie; a
+                // dropped connection, a gateway error page or rate limiting, leaves it usable for a later attempt
+                if (!IsRefreshTokenRejection(error))
+                    return error;
+
+                ModioLog.Warning?.Log($"Refresh token rejected, user must authenticate again: {error}");
+
+                _authentication.RefreshToken = null;
+                await SaveUserData();
+
+                return error;
+            }
+
+            _authentication.OAuthToken = tokenObject.Value.AccessToken;
+            _authentication.RefreshToken = tokenObject.Value.RefreshToken;
+
+            await SaveUserData();
+
+            return Error.None;
+        }
+
+        /// <summary>
+        /// <c>POST /oauth/token</c> rejects a refresh token with either an OAuth error or a mod.io error object, ie;
+        /// 401 <see cref="ErrorCode.EXPIRED_OR_REVOKED_ACCESS_TOKEN"/> when it's expired or revoked.
+        /// </summary>
+        static bool IsRefreshTokenRejection(Error error)
+            => error is OAuthError
+               || error.Code is ErrorCode.EXPIRED_OR_REVOKED_ACCESS_TOKEN or ErrorCode.TOKEN_NOT_REFRESHABLE;
+
         /// <summary>
         /// Syncs the user profile, subscriptions, purchases, wallet, ratings and entitlements with changes made from the Web Interface.
         /// </summary>
@@ -303,6 +370,7 @@ namespace Modio.Users
                 IsUpdating = false;
                 IsAuthenticated = false;
                 _authentication.OAuthToken = null;
+                _authentication.RefreshToken = null;
 
                 await SaveUserData();
                 
@@ -1004,6 +1072,7 @@ namespace Modio.Users
                 Username = Profile.Username,
                 UserId = Profile.UserId,
                 AuthToken = _authentication.OAuthToken,
+                RefreshToken = _authentication.RefreshToken,
                 SubscribedMods = ModRepository.GetSubscribed().Select(mod => (long)mod.Id).ToList(),
                 DisabledMods = ModRepository.GetDisabled().Select(mod => (long)mod.Id).ToList(),
                 PurchasedMods = ModRepository.GetPurchased().Select(mod => (long)mod.Id).ToList(),
@@ -1190,6 +1259,7 @@ namespace Modio.Users
         public string Username;
         public long UserId;
         public string AuthToken;
+        public string RefreshToken;
         public List<long> SubscribedMods;
         public List<long> DisabledMods;
         public List<long> PurchasedMods;

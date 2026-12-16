@@ -27,14 +27,15 @@ namespace Modio.Authentication
         
         public IReadOnlyList<IModioAuthService> AuthBindings { get; private set; }
 
-        public ModioMultiplatformAuthResolver()
+        public ModioMultiplatformAuthResolver() : this(SERVICE_BINDING_PRIORITY){}
+        public ModioMultiplatformAuthResolver(ModioServicePriority servicePriority)
         {
             GetAllBindings();
             
             ModioServices.Bind<ModioMultiplatformAuthResolver>()
                          .WithInterfaces<IModioAuthService>(IsActiveForConditional)
                          .WithInterfaces<IGetActiveUserIdentifier>(IsActiveForConditional)
-                         .FromInstance(this, SERVICE_BINDING_PRIORITY);
+                         .FromInstance(this, servicePriority);
             
             ModioServices.AddBindingChangedListener<IModioAuthService>(OnAuthServiceBound);
             

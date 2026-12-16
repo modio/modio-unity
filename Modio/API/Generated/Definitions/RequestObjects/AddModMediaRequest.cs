@@ -20,23 +20,55 @@ namespace Modio.API.SchemaDefinitions{
     {
         static readonly Dictionary<string, object> _bodyParameters = new Dictionary<string, object>();
 
-        internal readonly ModioAPIFileParameter _media;
-        
-        public readonly bool GallerySync { get; }
+        internal readonly ModioAPIFileParameter? _media;
+        internal readonly bool? _gallerySync;
+        internal readonly string[]? _youtubeLinks;
+        internal readonly string[]? _sketchfabLinks;
 
         [JsonConstructor]
-        public AddModMediaRequest(ModioAPIFileParameter media, bool gallerySync)
-        {
-            _media = media;
-            GallerySync = gallerySync;
+        public AddModMediaRequest(
+            ModioAPIFileParameter? media, 
+            bool? gallerySync,
+            string[]? youtubeLinks,
+            string[]? sketchfabLinks
+        ) {
+            _media = media; 
+            _gallerySync = gallerySync;
+            _youtubeLinks = youtubeLinks;
+            _sketchfabLinks = sketchfabLinks;
         }
 
         public IReadOnlyDictionary<string, object> GetBodyParameters()
         {
             _bodyParameters.Clear();
             
-            _bodyParameters.Add("images", _media);
-            _bodyParameters.Add("sync", GallerySync);
+            if (_media != null)
+            {
+                _bodyParameters.Add("images", _media);
+                _bodyParameters.Add("sync", _gallerySync ?? false);
+            }
+
+            if (_youtubeLinks != null)
+            {
+                if (_youtubeLinks.Length > 0)
+                {
+                    foreach (string link in _youtubeLinks)
+                        _bodyParameters.Add("youtube[]", link);
+                }
+                else
+                    _bodyParameters.Add("youtube[]", string.Empty);
+            }
+            
+            if (_sketchfabLinks != null)
+            {
+                if (_sketchfabLinks.Length > 0)
+                {
+                    foreach (string link in _sketchfabLinks)
+                        _bodyParameters.Add("sketchfab[]", link);
+                }
+                else
+                    _bodyParameters.Add("sketchfab[]", string.Empty);
+            }
 
             return _bodyParameters;
         }

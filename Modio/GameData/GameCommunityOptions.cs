@@ -11,6 +11,7 @@ namespace Modio.Mods
         EnablePreviewUrls = 128,
         AllowNegativeRatings = 256,
         AllowDependencies = 1024,
+        ShowUgcPermissions = 4096,
         DisableCarousels  = 524288,
     }
 }

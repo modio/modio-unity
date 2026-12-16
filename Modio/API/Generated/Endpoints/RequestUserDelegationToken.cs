@@ -21,6 +21,8 @@ namespace Modio.API
 
                 using var request = ModioAPIRequest.New($"/me/s2s/oauth/token", ModioAPIRequestMethod.Post, ModioAPIRequestContentType.FormUrlEncoded);
 
+                request.Options.MarkContainsCredentials();
+
                 request.Options.RequireAuthentication();
 
                 return await _apiInterface.GetJson(request);
@@ -33,6 +35,8 @@ namespace Modio.API
                 if (!IsInitialized()) return (new Error(ErrorCode.API_NOT_INITIALIZED), null);
 
                 using var request = ModioAPIRequest.New($"/me/s2s/oauth/token", ModioAPIRequestMethod.Post, ModioAPIRequestContentType.FormUrlEncoded);
+
+                request.Options.MarkContainsCredentials();
 
                 request.Options.RequireAuthentication();
 

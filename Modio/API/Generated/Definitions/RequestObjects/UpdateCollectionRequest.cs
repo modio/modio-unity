@@ -27,8 +27,11 @@ namespace Modio.API.SchemaDefinitions{
         internal readonly long? Status;
         /// <summary>Visibility of the collection. 0 = Hidden, 1 = Public.</summary>
         internal readonly long? Visible;
-        /// <summary>Tags associated with the collection. Available options are:<br/><br/>- * Animation<br/>-  * Audio<br/>-  * Bug Fixes<br/>-  * Cheating<br/>-  * Environment<br/>-  * Gameplay<br/>-  * Quality of Life<br/>-  * UI<br/>-  * Visuals.</summary>
+        /// <summary>The legacy tags associated with the collection. Use CollectionTags instead.</summary>
+        [Obsolete("The legacy tags associated with the collection. Use CollectionTags instead")]
         internal readonly string[] Tags;
+        /// <summary>The tags associated with the collection. Valid options are returned by the game's collection tag options.</summary>
+        internal readonly string[] CollectionTags;
         /// <summary>IDs of the mods to add to the collection, to perform a sync, provide the mod IDs you want to keep in the collection as well as any new mods you would like to add. If `sync` is set to true, any mods not included will be removed from the collection. If empty, and `sync` is set to true, all mods will be removed from the collection</summary>
         internal readonly long[] ModIds;
         /// <summary>Whether to sync the collection with the provided mods, any mods not included while sync is `true` will result in those mods being removed from the collection. Default is false.</summary>
@@ -42,7 +45,8 @@ namespace Modio.API.SchemaDefinitions{
         /// <param name="logo">The logo image file for the collection.</param>
         /// <param name="status">The status of the collection. 0 = Not Accepted, 1 = Accepted. Note: Only admins can set this.</param>
         /// <param name="visible">Visibility of the collection. 0 = Hidden, 1 = Public.</param>
-        /// <param name="tags">Tags associated with the collection. Available options are:<br/><br/>- * Animation<br/>-  * Audio<br/>-  * Bug Fixes<br/>-  * Cheating<br/>-  * Environment<br/>-  * Gameplay<br/>-  * Quality of Life<br/>-  * UI<br/>-  * Visuals.</param>
+        /// <param name="tags">The legacy tags associated with the collection. Use collection_tags instead.</param>
+        /// <param name="collection_tags">The tags associated with the collection. Valid options are returned by the game's collection tag options.</param>
         /// <param name="modIds">IDs of the mods to add to the collection, to perform a sync, provide the mod IDs you want to keep in the collection as well as any new mods you would like to add. If `sync` is set to true, any mods not included will be removed from the collection. If empty, and `sync` is set to true, all mods will be removed from the collection</param>
         /// <param name="sync">Whether to sync the collection with the provided mods, any mods not included while sync is `true` will result in those mods being removed from the collection. Default is false.</param>
         [JsonConstructor]
@@ -56,6 +60,7 @@ namespace Modio.API.SchemaDefinitions{
             long? status,
             long? visible,
             string[] tags,
+            string[] collection_tags,
             long[] mod_ids,
             bool sync
         ) {
@@ -67,7 +72,10 @@ namespace Modio.API.SchemaDefinitions{
             Logo = logo;
             Status = status;
             Visible = visible;
+#pragma warning disable CS0618 // Type or member is obsolete
             Tags = tags;
+#pragma warning restore CS0618 // Type or member is obsolete
+            CollectionTags = collection_tags;
             ModIds = mod_ids;
             Sync = sync;
         }
@@ -93,16 +101,20 @@ namespace Modio.API.SchemaDefinitions{
             if(Visible != null)
                 _bodyParameters.Add("visible", Visible);
 
+            // An empty tags[] entry is rejected by the API, which validates the blank value as a legacy tag
+            // ("Invalid tags are ."), so omit the field entirely when there are no tags to send.
+#pragma warning disable CS0618 // Type or member is obsolete
             if (Tags != null)
-            {
-                if(Tags.Length > 0)
                 for (var i = 0; i < Tags.Length; i++)
                 {
                     _bodyParameters.Add($"tags[{i}]", Tags[i]);
                 }
-                else
-                    _bodyParameters.Add($"tags[]", string.Empty);
-            }
+#pragma warning restore CS0618 // Type or member is obsolete
+
+            // As with tags, omit collection_tags entirely when empty rather than sending a blank entry.
+            if (CollectionTags != null)
+                for (var i = 0; i < CollectionTags.Length; i++)
+                    _bodyParameters.Add($"collection_tags[{i}]", CollectionTags[i]);
 
             if (ModIds != null)
             {

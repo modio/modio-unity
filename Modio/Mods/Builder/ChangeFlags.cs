@@ -23,7 +23,10 @@ namespace Modio.Mods.Builder
         MonetizationTeam   = 1 << 14,
         NameId             = 1 << 15,
         Homepage           = 1 << 16,
-        
+        /// <remarks>Youtube and Sketchfab links.</remarks>
+        MediaLinks         = 1 << 17,
+        CreditOptions      = 1 << 18,
+
         AddFlags = Name
                    | Summary
                    | Description
@@ -34,7 +37,8 @@ namespace Modio.Mods.Builder
                    | MetadataBlob
                    | Tags
                    | NameId
-                   | Homepage,
+                   | Homepage
+                   | CreditOptions,
         EditFlags = Name
                     | Summary
                     | Description
@@ -46,6 +50,7 @@ namespace Modio.Mods.Builder
                     | Tags
                     | MonetizationConfig
                     | NameId
-                    | Homepage,
+                    | Homepage
+                    | CreditOptions,
     }
 }

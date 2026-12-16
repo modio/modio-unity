@@ -96,7 +96,9 @@ namespace Modio.Unity
 
             if (error)
                 return (error, null);
-            
+
+            string sentAuthToken = GetSentAuthToken(webRequest);
+
             await LogRequest(webRequest);
             Stream stream;
             UnityWebRequestAsyncOperation requestAsyncOperation = null;
@@ -110,6 +112,11 @@ namespace Modio.Unity
                     requestAsyncOperation.completed += handler.DownloadCompleted;
                     await handler.ResponseReceived();
                 }
+                if (token.IsCancellationRequested
+                    || cachedShutdownToken.IsCancellationRequested
+                    || (fakeUnityApiResponse == null && WasAborted(webRequest)))
+                    throw new TaskCanceledException();
+
                 long responseCode = fakeUnityApiResponse?.ResponseCode ?? webRequest.responseCode;
 
                 //This is an unusual case that happens on certain platforms
@@ -134,7 +141,8 @@ namespace Modio.Unity
                         
                         if (allowReauth && error.Code == ErrorCode.EXPIRED_OR_REVOKED_ACCESS_TOKEN)
                             return await ReauthenticateWithResponse(
-                                () => DownloadFile(url, token, false)
+                                () => DownloadFile(url, token, false),
+                                sentAuthToken
                             );
                         
                         return (error, null);
@@ -153,10 +161,21 @@ namespace Modio.Unity
             catch (TaskCanceledException)
             {
                 ModioLog.Verbose?.Log($"Cancelled downloading file: {url}");
-                
-                webRequest.Abort();
-                await WaitToDispose(webRequest, handler);
-                
+
+                // A faked response never sends the request, so it never completes and WaitToDispose would hang
+                if (fakeUnityApiResponse != null)
+                {
+                    UntrackRequest(webRequest);
+                    webRequest.Dispose();
+                }
+                else
+                {
+                    webRequest.Abort();
+                    await WaitToDispose(webRequest, handler);
+                }
+
+                if (cachedShutdownToken.IsCancellationRequested)
+                    return (new Error(ErrorCode.SHUTTING_DOWN), null);
                 return (new Error(ErrorCode.OPERATION_CANCELLED), null);
             }
             catch (Exception e)
@@ -217,7 +236,8 @@ namespace Modio.Unity
             DisposeWayLater(webRequest).ForgetTaskSafely();
         }
 
-        async Task<(Error, T)> ReauthenticateWithResponse<T>(Func<Task<(Error,T)>> callback)
+        /// <param name="rejectedAuthToken">The access token the rejected request was sent with.</param>
+        async Task<(Error, T)> ReauthenticateWithResponse<T>(Func<Task<(Error,T)>> callback, string rejectedAuthToken)
         {
 
             Error error = Error.None;
@@ -234,19 +254,21 @@ namespace Modio.Unity
             // If we don't have a reauth task, we create one
             else if (ModioServices.Resolve<IModioAuthService>() is { } authService)
             {
+                // Email can't re-authenticate without the user entering a new code, so we refresh the session instead
                 if(authService is IPotentialModioEmailAuthService {IsEmailPlatform:true,})
-                    return (new Error(ErrorCode.USER_NOT_AUTHENTICATED), default(T)); 
-                
+                    _reauthTask = User.Current.RefreshAuthentication(rejectedAuthToken);
                 // If we have attempted to auth within the last 3 seconds, we return an error
-                if ((DateTime.Now - _timeOfLastReauthentication).TotalSeconds < 3)
+                else if ((DateTime.Now - _timeOfLastReauthentication).TotalSeconds < 3)
                 {
                     ModioLog.Verbose?.Log("Attempting to re-authenticate too quickly, returning error");
                     return (new Error(ErrorCode.USER_NOT_AUTHENTICATED), default(T));
                 }
-                
-                _reauthTask = authService.Authenticate(false, null, false);
-                _timeOfLastReauthentication = DateTime.Now;
-                
+                else
+                {
+                    _reauthTask = authService.Authenticate(false, null, false);
+                    _timeOfLastReauthentication = DateTime.Now;
+                }
+
                 error = await _reauthTask;
             }
 
@@ -355,6 +377,17 @@ namespace Modio.Unity
 
             return error;
         }
+
+        static string GetSentAuthToken(UnityWebRequest webRequest)
+        {
+            const string bearerPrefix = "Bearer ";
+            string header = webRequest.GetRequestHeader("Authorization");
+
+            return header != null && header.StartsWith(bearerPrefix, StringComparison.Ordinal)
+                ? header.Substring(bearerPrefix.Length)
+                : header;
+        }
+
         async Task<(Error error, T)> GetJson<T>(ModioAPIRequest request, Func<JsonTextReader, Task<T>> reader, bool allowReauth = true)
         {
             string target = BuildPath(request);
@@ -377,7 +410,9 @@ namespace Modio.Unity
             }
             if (error)
                 return (error, default(T));
-            
+
+            string sentAuthToken = GetSentAuthToken(webRequest);
+
             TrackRequest(webRequest);
 
             CancellationToken cachedShutdownToken = _cancellationTokenSource?.Token ?? CancellationToken.None;
@@ -394,9 +429,15 @@ namespace Modio.Unity
 
                 string jsonResponse = fakeResponse?.JsonResponse ?? webRequest.downloadHandler.text;
 
-                ModioLog.Verbose?.Log($"Response from {target}:\n{jsonResponse}");
-
                 long responseCode = fakeResponse?.ResponseCode ?? webRequest.responseCode;
+
+                // Error responses never hold credentials, and are what's needed to debug a failed login
+                ModioLog.Verbose?.Log(
+                    $"Response from {target}:\n"
+                    + (request.Options.ContainsCredentials && responseCode is >= 200 and < 300
+                        ? ModioAPIRequestOptions.CREDENTIALS_OMITTED
+                        : jsonResponse)
+                );
 
                 if (responseCode == 204)
                     return (Error.None, (T)(object)new Response204());
@@ -424,7 +465,10 @@ namespace Modio.Unity
                             error.AddCloudflareRayId(rayId);
                         
                         if (allowReauth && error.Code == ErrorCode.EXPIRED_OR_REVOKED_ACCESS_TOKEN)
-                            return await ReauthenticateWithResponse(() => GetJson(request, reader, false));
+                            return await ReauthenticateWithResponse(
+                                () => GetJson(request, reader, false),
+                                sentAuthToken
+                            );
 
                         return (error, default(T));
                     }
@@ -544,6 +588,10 @@ namespace Modio.Unity
                 using var sr = new StringReader(jsonResponse);
                 using var jsonErrorTextReader = new JsonTextReader(sr);
                 errorToken = new JsonSerializer().Deserialize<ErrorObject>(jsonErrorTextReader);
+            }
+            catch (JsonException) when (OAuthError.TryParse(jsonResponse, out OAuthError oAuthError))
+            {
+                return oAuthError;
             }
             catch (JsonException e)
             {
@@ -809,7 +857,9 @@ namespace Modio.Unity
                 builder.AppendLine($"Content-Type: {request.uploadHandler.contentType}");
                 builder.AppendLine();
 
-                if (modioRequest?.Options.FileParameters.Count > 0)
+                if (modioRequest?.Options.ContainsCredentials == true)
+                    builder.Append(modioRequest.Options.DescribeCredentialBody());
+                else if (modioRequest?.Options.FileParameters.Count > 0)
                 {
                     using var stream = new MemoryStream(request.uploadHandler.data);
                     using var streamReader = new StreamReader(stream, new UTF8Encoding(false));
@@ -836,6 +886,12 @@ namespace Modio.Unity
 
             return Task.CompletedTask;
         }
+
+        const string REQUEST_ABORTED_ERROR = "Request aborted";
+
+        static bool WasAborted(UnityWebRequest webRequest)
+            => webRequest.result == UnityWebRequest.Result.ConnectionError
+               && string.Equals(webRequest.error, REQUEST_ABORTED_ERROR, StringComparison.Ordinal);
 
         static bool IsResponseConnectionFailure(long responseCode)
             => responseCode <= 0       // Generic can't reach server

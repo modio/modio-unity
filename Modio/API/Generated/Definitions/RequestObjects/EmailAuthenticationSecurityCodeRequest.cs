@@ -13,13 +13,18 @@ namespace Modio.API.SchemaDefinitions{
 
         /// <summary></summary>
         internal readonly string SecurityCode;
+        /// <summary>The email address the security code was issued to.</summary>
+        internal readonly string Email;
 
         /// <param name="securityCode"></param>
+        /// <param name="email">The email address the security code was issued to.</param>
         [JsonConstructor]
         public EmailAuthenticationSecurityCodeRequest(
-            string security_code
+            string security_code,
+            string email = null
         ) {
             SecurityCode = security_code;
+            Email = email;
         }
 
         public IReadOnlyDictionary<string, object> GetBodyParameters()
@@ -27,6 +32,8 @@ namespace Modio.API.SchemaDefinitions{
             _bodyParameters.Clear();
 
             _bodyParameters.Add("security_code", SecurityCode);
+            if (!string.IsNullOrEmpty(Email))
+                _bodyParameters.Add("email", Email);
 
             return _bodyParameters;
         }

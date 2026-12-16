@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Modio.API;
+using Modio.Search;
 using Modio.Users;
 
 namespace Modio.Mods
@@ -65,7 +66,6 @@ namespace Modio.Mods
         List<UserProfile> _users;
         string _collectionCategory;
         
-        
         public MatureContentFilter MatureContentFilter { get; set; } = MatureContentFilter.ShowAll;
         
         public SearchFilterPlatformStatus PlatformStatus  { get; set; } = SearchFilterPlatformStatus.None;
@@ -74,13 +74,16 @@ namespace Modio.Mods
         public bool IsSortAscending { get; set; } = true;
 
         public RevenueType RevenueType { get; set; } = RevenueType.Free;
+
+        public ModCommunityOptions CommunityOptions { get; set; } = ModCommunityOptions.None;
         //public bool ShowSoldOut;
         
         int _pageSize;
         int _pageIndex;
+        ModioAPI.Mods.GetModsFilter _getModsFilter;
         IReadOnlyDictionary<string, string> _unknownFilters;
 
-        #endregion
+#endregion
 
         /// <param name="pageIndex">The search will skip <c>pageIndex * pageSize</c> results and return (up to) the following <see cref="PageSize"/> results.</param>
         /// <param name="pageSize">
@@ -101,7 +104,7 @@ namespace Modio.Mods
         public void AddSearchPhrase(string phrase, Filtering filtering = Filtering.Like)
         {
             //Don't add a search phrase if it's empty as the server will ignore it anyway
-            if(string.IsNullOrEmpty(phrase))
+            if (string.IsNullOrEmpty(phrase))
                 return;
 
             _searchPhrases ??= new Dictionary<Filtering, List<string>>();
@@ -142,6 +145,12 @@ namespace Modio.Mods
             if (_searchPhrases != null && _searchPhrases.TryGetValue(filtering, out List<string> value)) return value;
             return Array.Empty<string>();
         }
+
+        /// <summary>
+        /// Use this to add other filter options not normally exposed by the <see cref="ModSearchFilter"/>. Helpful when
+        /// needing more fine-grained filtering options alongside the functionality of <see cref="ModioSearch"/>
+        /// </summary>
+        public void AddGetModsFilter(ModioAPI.Mods.GetModsFilter filter) => _getModsFilter = filter;
 
         /// <summary>
         /// Adds a tag to be used in filtering mods for a request.
@@ -233,7 +242,13 @@ namespace Modio.Mods
                 IList<string> searchPhrases = GetSearchPhrase(filtering);
                 if (searchPhrases.Count > 0) filter.Name($"*{searchPhrases[0]}*", filtering);
             }
-            
+
+            if (_getModsFilter != null)
+            {
+                foreach (KeyValuePair<string, object> kvp in _getModsFilter.Parameters)
+                    filter.Parameters[kvp.Key] = kvp.Value;
+            }
+
             if (_tags != null && _tags.Count > 0) filter.Tags(_tags.Select(t => t.ApiName).ToArray());
             
             if(_users != null && _users.Count > 0) filter.SubmittedBy(_users.Select(u => u.UserId).ToArray());
@@ -243,6 +258,9 @@ namespace Modio.Mods
 
             if (MatureContentFilter >= 0)
                 filter.MaturityOption((int)MatureContentFilter, Filtering.BitwiseAnd);
+
+            if (CommunityOptions != ModCommunityOptions.None)
+                filter.CommunityOptions((long)CommunityOptions, Filtering.BitwiseAnd);
 
             string platformStatusFilter = PlatformStatus switch
             {
@@ -286,6 +304,15 @@ namespace Modio.Mods
             if (_searchPhrases != null) clone._searchPhrases = new Dictionary<Filtering, List<string>>(_searchPhrases);
             if (_tags != null) clone._tags = new List<ModTag>(_tags);
             if (_users != null) clone._users = new List<UserProfile>(_users);
+            if (_getModsFilter != null)
+            {
+                var clonedFilter = new ModioAPI.Mods.GetModsFilter(_getModsFilter.PageIndex, _getModsFilter.PageSize);
+
+                foreach (KeyValuePair<string, object> kvp in _getModsFilter.Parameters)
+                    clonedFilter.Parameters[kvp.Key] = kvp.Value;
+
+                clone._getModsFilter = clonedFilter;
+            }
             
             return clone;
         }

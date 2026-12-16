@@ -15,6 +15,32 @@ namespace Modio.FileIO
         readonly byte[] _headerBytes = new byte[4];
         readonly byte[] _buffer;
         bool _noMoreLocalEntries;
+        long _currentEntryDeclaredSize = -1;
+
+        /// <summary>
+        /// Bytes charged to the limit by finished entries: each entry's local header size or the bytes it
+        /// decompressed, whichever is larger. Some platforms pre-allocate a file from the header size, and a data
+        /// descriptor entry can declare more than it holds, so counting only decompressed bytes would let those
+        /// reservations add up past the limit.
+        /// </summary>
+        long _chargedBytes;
+
+        /// <summary>The current entry's local header size, or 0 when it has none.</summary>
+        long _currentEntryReservation;
+
+        /// <summary>
+        /// The most decompressed bytes this stream will return across all entries. Reading past it throws
+        /// <see cref="DecompressedSizeLimitException"/>. The archive is streamed while it downloads, so the central
+        /// directory isn't available yet; this limit has to come from outside the archive. Each entry counts as its
+        /// local header size or the bytes it decompresses, whichever is larger.
+        /// </summary>
+        public long MaxDecompressedBytes { get; set; } = long.MaxValue;
+
+        /// <summary>Decompressed bytes returned so far, across all entries.</summary>
+        public long TotalDecompressedBytes { get; private set; }
+
+        /// <summary>Decompressed bytes returned so far for the current entry.</summary>
+        public long CurrentEntryBytes { get; private set; }
 
         public ModioZipInputStream(Stream baseInputStream, int bufferSize = 4096) : base(baseInputStream, bufferSize) => _buffer = new byte[bufferSize];
 
@@ -35,6 +61,24 @@ namespace Modio.FileIO
             long startPosition = Position - inputBuffer.Available;
 
             ZipEntry output = GetNextEntry();
+
+            // GetNextEntry skips any unread data of the previous entry, so it's only finished now
+            _chargedBytes += Math.Max(_currentEntryReservation, CurrentEntryBytes);
+            CurrentEntryBytes = 0;
+            _currentEntryReservation = output != null ? Math.Max(0, output.Size) : 0;
+            // With a data descriptor the local header's size isn't authoritative (often 0), so treat it as unknown
+            _currentEntryDeclaredSize = output != null && (output.Flags & (int)GeneralBitFlags.Descriptor) == 0
+                ? output.Size
+                : -1;
+
+            // Some platforms pre-allocate the file from the local header's size, so reject a size that can't fit
+            // before any of it is written. Applies even with a data descriptor, since the header value is still used.
+            if (output != null && _currentEntryReservation > MaxDecompressedBytes - _chargedBytes)
+                throw new DecompressedSizeLimitException(
+                    $"Entry declares {output.Size} bytes, past the archive limit of {MaxDecompressedBytes} bytes",
+                    MaxDecompressedBytes,
+                    false
+                );
 
             if (output != null)
             {
@@ -86,7 +130,10 @@ namespace Modio.FileIO
         {
             FindEndOfCentralRecordInfo(out long recordCount);
 
-            var entries = new List<ZipEntry>((int)Math.Min(int.MaxValue, recordCount));
+            // The record count comes from the archive, so it can't be trusted for an allocation. No record is smaller
+            // than a central header, which bounds how many the buffered central directory can really hold.
+            long maxPossibleRecords = _centralDirectoryStream.Length / ZipConstants.CentralHeaderBaseSize;
+            var entries = new List<ZipEntry>((int)Math.Min(recordCount, maxPossibleRecords));
             using var zipHelperStream = new ZipHelperStream(_centralDirectoryStream);
             
             int recordsRead = 0;
@@ -168,6 +215,9 @@ namespace Modio.FileIO
                             //     48	  8	    Offset of start of central directory, relative to start of archive.
                             _centralDirectoryStream.Seek(eocdLocation + 32, SeekOrigin.Begin);
                             recordCount = ReadLongFromCdStream();
+                            if (recordCount < 0)
+                                throw new ZipException($"EOCD64 indicates impossible record count {recordCount}");
+
                             _centralDirectoryStream.Seek(eocdLocation + 48, SeekOrigin.Begin);
                             possibleOffset = ReadLongFromCdStream();
 
@@ -203,13 +253,17 @@ namespace Modio.FileIO
             }
         }
 
-        short ReadShortFromCdStream()
+        /// <remarks>
+        /// Unsigned, so that widening to a <see cref="long"/> can't sign extend. The record count uses 0xFFFF as
+        /// the "look in the Zip64 records" marker, which a signed read would turn into -1.
+        /// </remarks>
+        ushort ReadShortFromCdStream()
         {
-            short value = 0;
+            int value = 0;
             for (int i = 0; i < 2; i++)
-                value |= (short)(_centralDirectoryStream.ReadByte() << (8 * i));
+                value |= _centralDirectoryStream.ReadByte() << (8 * i);
 
-            return value;
+            return (ushort)value;
         }
 
         int ReadIntFromCdStream()
@@ -226,7 +280,11 @@ namespace Modio.FileIO
         {
             // If we have local entries and no central directory stream, we are reading the local data
             if (_centralDirectoryStream == null)
-                return base.Read(buffer, offset, count);
+            {
+                int decompressed = base.Read(buffer, offset, count);
+                TrackDecompressedBytes(decompressed);
+                return decompressed;
+            }
 
             // need to read from the raw buffer
             int read = ReadRawBufferFixed(inputBuffer, buffer, offset, count);
@@ -236,6 +294,30 @@ namespace Modio.FileIO
 
             return read;
 
+        }
+
+        void TrackDecompressedBytes(int read)
+        {
+            if (read <= 0)
+                return;
+
+            CurrentEntryBytes += read;
+            TotalDecompressedBytes += read;
+
+            // Only the local header's size is known while streaming; -1 means it's deferred to a data descriptor
+            if (_currentEntryDeclaredSize >= 0 && CurrentEntryBytes > _currentEntryDeclaredSize)
+                throw new DecompressedSizeLimitException(
+                    $"Entry decompressed past its declared size of {_currentEntryDeclaredSize} bytes",
+                    _currentEntryDeclaredSize,
+                    true
+                );
+
+            if (Math.Max(_currentEntryReservation, CurrentEntryBytes) > MaxDecompressedBytes - _chargedBytes)
+                throw new DecompressedSizeLimitException(
+                    $"Archive decompressed past the limit of {MaxDecompressedBytes} bytes",
+                    MaxDecompressedBytes,
+                    false
+                );
         }
 
         /// <summary>

@@ -103,7 +103,7 @@ namespace Modio.API.HttpClient
             
             if(error) return (error, null);
 
-            await LogRequest(httpRequest);
+            await LogRequest(httpRequest, downloadRequest);
             Stream stream;
             CancellationToken cachedShutdownToken = _cancellationTokenSource?.Token ?? CancellationToken.None;
 
@@ -131,7 +131,10 @@ namespace Modio.API.HttpClient
                     {
                         await stream.DisposeAsync();
                         response.Dispose();
-                        return await ReauthenticateWithResponse(() => DownloadFile(url, token, false));
+                        return await ReauthenticateWithResponse(
+                            () => DownloadFile(url, token, false),
+                            httpRequest.Headers.Authorization?.Parameter
+                        );
                     }
                     
                     return (error, null);
@@ -296,7 +299,7 @@ namespace Modio.API.HttpClient
                         httpRequest.Headers.Add(headerParameter.Key, headerParameter.Value);
                 }
 
-                await LogRequest(httpRequest);
+                await LogRequest(httpRequest, request);
                 using HttpResponseMessage response = fakeResponse ?? await _client.SendAsync(httpRequest, cachedShutdownToken);
                 
                 if (response.StatusCode == HttpStatusCode.NoContent)
@@ -305,7 +308,11 @@ namespace Modio.API.HttpClient
                     return (Error.None, (T)(object)new Response204()); //should always return a 204 object
                 }
 
-                ModioLog.Verbose?.Log(await response.Content.ReadAsStringAsync());
+                // Error responses never hold credentials, and are what's needed to debug a failed login
+                if (request.Options.ContainsCredentials && response.IsSuccessStatusCode)
+                    ModioLog.Verbose?.Log(ModioAPIRequestOptions.CREDENTIALS_OMITTED);
+                else
+                    ModioLog.Verbose?.Log(await response.Content.ReadAsStringAsync());
 
                 await using Stream stream = await response.Content.ReadAsStreamAsync();
                 using var streamReader = new StreamReader(stream);
@@ -317,7 +324,10 @@ namespace Modio.API.HttpClient
                     cachedShutdownToken.ThrowIfCancellationRequested();
                     
                     if (allowReauth && returnableError.Code == ErrorCode.EXPIRED_OR_REVOKED_ACCESS_TOKEN)
-                        return await ReauthenticateWithResponse(() => GetJson(request, reader, false));
+                        return await ReauthenticateWithResponse(
+                            () => GetJson(request, reader, false),
+                            httpRequest.Headers.Authorization?.Parameter
+                        );
 
                     if ((int)response.StatusCode == 429 &&
                         response.Headers.TryGetValues("retry-after", out IEnumerable<string> values) &&
@@ -362,7 +372,8 @@ namespace Modio.API.HttpClient
             }
         }
         
-        async Task<(Error, T)> ReauthenticateWithResponse<T>(Func<Task<(Error,T)>> callback)
+        /// <param name="rejectedAuthToken">The access token the rejected request was sent with.</param>
+        async Task<(Error, T)> ReauthenticateWithResponse<T>(Func<Task<(Error,T)>> callback, string rejectedAuthToken)
         {
             Error error = Error.None;
             if (!User.Current.IsAuthenticated)
@@ -378,18 +389,21 @@ namespace Modio.API.HttpClient
             // If we don't have a reauth task, we create one
             else if (ModioServices.Resolve<IModioAuthService>() is { } authService)
             {
+                // Email can't re-authenticate without the user entering a new code, so we refresh the session instead
                 if(authService is IPotentialModioEmailAuthService {IsEmailPlatform:true,})
-                    return (new Error(ErrorCode.USER_NOT_AUTHENTICATED), default(T)); 
+                    _reauthTask = User.Current.RefreshAuthentication(rejectedAuthToken);
                 // If we have reauth'd within the last 3 seconds, we return an error
-                if ((DateTime.Now - _timeOfLastReauthentication).TotalSeconds < 3)
+                else if ((DateTime.Now - _timeOfLastReauthentication).TotalSeconds < 3)
                 {
                     ModioLog.Verbose?.Log("Attempting to re-authenticate too quickly, returning error");
                     return (new Error(ErrorCode.USER_NOT_AUTHENTICATED), default(T));
                 }
-                
-                _reauthTask = authService.Authenticate(false, null, false);
-                _timeOfLastReauthentication = DateTime.Now;
-                
+                else
+                {
+                    _reauthTask = authService.Authenticate(false, null, false);
+                    _timeOfLastReauthentication = DateTime.Now;
+                }
+
                 error = await _reauthTask;
             }
 
@@ -401,13 +415,12 @@ namespace Modio.API.HttpClient
 
         static async Task<Error> GetErrorAndLogBadResponse(StreamReader streamReader)
         {
-            TextReader overrideStream = null;
+            // Read up front so an unrecognised error object can still be checked for an OAuth error
+            string errorResponse = await streamReader.ReadToEndAsync();
 
             // It's possible (though hopefully rare) for the server to return a different error before our JSON ErrorObject
-            if (streamReader.Peek() != '{')
+            if (errorResponse.Length == 0 || errorResponse[0] != '{')
             {
-                string errorResponse = await streamReader.ReadToEndAsync();
-
                 int firstOpenBracketIndex = errorResponse.IndexOf('{');
 
                 if (firstOpenBracketIndex > 0)
@@ -423,16 +436,18 @@ namespace Modio.API.HttpClient
                     ModioLog.Error?.Log($"Unexpected error from server instead of JSON: {errorResponse}");
                     return new Error(ErrorCode.INVALID_JSON);
                 }
-
-                overrideStream = new StringReader(errorResponse);
             }
 
             ErrorObject errorToken;
 
             try
             {
-                using var jsonErrorTextReader = new JsonTextReader(overrideStream ?? streamReader);
+                using var jsonErrorTextReader = new JsonTextReader(new StringReader(errorResponse));
                 errorToken = new JsonSerializer().Deserialize<ErrorObject>(jsonErrorTextReader);
+            }
+            catch (JsonException) when (OAuthError.TryParse(errorResponse, out OAuthError oAuthError))
+            {
+                return oAuthError;
             }
             catch (JsonException)
             {
@@ -450,7 +465,6 @@ namespace Modio.API.HttpClient
                 return new ErrorEmbedded(errorToken.Error);
             }
 
-            overrideStream?.Dispose();
             return new ErrorEmbedded(errorToken.Error);
         }
 
@@ -514,7 +528,7 @@ namespace Modio.API.HttpClient
             return byteArrayContent;
         }
 
-        async Task LogRequest(HttpRequestMessage request)
+        async Task LogRequest(HttpRequestMessage request, ModioAPIRequest modioRequest)
         {
             if (ModioLog.Verbose == null) return;
             if (request == null) return;
@@ -542,7 +556,11 @@ namespace Modio.API.HttpClient
 
                 builder.AppendLine();
 
-                if (request.Content is ByteArrayContent byteContent)
+                if (modioRequest.Options.ContainsCredentials)
+                {
+                    builder.Append(modioRequest.Options.DescribeCredentialBody());
+                }
+                else if (request.Content is ByteArrayContent byteContent)
                 {
                     builder.AppendLine($"Omitting content of type {byteContent.GetType().Name}");
                 }

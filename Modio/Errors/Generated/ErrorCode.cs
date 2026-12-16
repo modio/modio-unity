@@ -265,6 +265,8 @@ namespace Modio.Errors
         USER_TARGET_ALREADY_FOLLOWED  = 11134,
         /// <summary>"The authenticated user doesn't follow the user."</summary>
         USER_TARGET_NOT_FOLLOWED  = 11135,
+        /// <summary>The supplied token is not a refresh token. Personal access tokens must be renewed rather than refreshed.</summary>
+        TOKEN_NOT_REFRESHABLE = 11146,
         /// <summary>You must configure your OpenID config for your game in your game authentication settings before being able to authenticate users.</summary>
         OPEN_IDNOT_CONFIGURED = 11086,
         /// <summary>The submitted binary file is corrupted.</summary>
@@ -510,6 +512,7 @@ namespace Modio.Errors
                 ErrorCode.USER_TARGET_BANNED => "Targeted user is banned",
                 ErrorCode.USER_TARGET_DELETED => "Targeted user has been deleted",
                 ErrorCode.USER_TARGET_ALREADY_FOLLOWED  => "The authenticated user already follows the user.",
+                ErrorCode.TOKEN_NOT_REFRESHABLE => "The supplied token is not a refresh token. Personal access tokens must be renewed rather than refreshed.",
                 ErrorCode.OPEN_IDNOT_CONFIGURED => "You must configure your OpenID config for your game in your game authentication settings before being able to authenticate users.",
                 ErrorCode.BINARY_FILE_CORRUPTED => "The submitted binary file is corrupted.",
                 ErrorCode.BINARY_FILE_UNREADABLE => "The submitted binary file is unreadable.",

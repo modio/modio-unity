@@ -99,11 +99,15 @@ namespace Modio.Authentication
         }
 
         /// <summary>Use this to authenticate with a previously acquired, still valid security code.</summary>
+        /// <param name="thirdPartyEmail">The email the security code was issued to. Required by the API unless a
+        /// previous <see cref="Authenticate"/> call on this instance has already cached it.</param>
         /// <returns><c>Error.None</c> if the authentication completed successfully.</returns>
-        public async Task<Error> AuthenticateWithoutEmailRequest()
+        public async Task<Error> AuthenticateWithoutEmailRequest(string thirdPartyEmail = null)
         {
             Error error = ValidateAttempt();
             if (error) return ReturnErrorAndReset(error);
+
+            _cachedEmail = thirdPartyEmail ?? _cachedEmail;
 
             string code = await _codePrompter.ShowCodePrompt();
 
@@ -116,11 +120,15 @@ namespace Modio.Authentication
         {
             (Error exchangeError, AccessTokenObject? accessTokenObject) =
                 await ModioAPI.Authentication.ExchangeEmailSecurityCode(
-                    new EmailAuthenticationSecurityCodeRequest(code)
+                    new EmailAuthenticationSecurityCodeRequest(code, _cachedEmail)
                 );
 
-            if (!exchangeError) 
-                await User.Current.ApplyAuthenticationAsync(accessTokenObject.Value.AccessToken, _sync);
+            if (!exchangeError)
+                await User.Current.ApplyAuthenticationAsync(
+                    accessTokenObject.Value.AccessToken,
+                    accessTokenObject.Value.RefreshToken,
+                    _sync
+                );
 
             return ReturnErrorAndReset(exchangeError);
         }

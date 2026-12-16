@@ -44,12 +44,28 @@ namespace Modio.Mods.Builder
         byte[][] _galleryByteArrays;
         ImageFormat _galleryImageFormat;
         bool _appendingGallery;
+        
+        public string[] YoutubeLinks { get; private set; }
+        public string[] SketchfabLinks { get; private set; }
 
         // TODO: Replace string[] with ModTag[]
         public string[] Tags { get; private set; } = null;
         public string MetadataBlob { get; private set; } = null;
-        public Dictionary<string, string> MetadataKvps { get; private set; } = null;
-        
+        /// <summary>Metadata key-value pairs to publish, with only the last value kept for each key. Returns a new
+        /// copy on each access; use the builder methods to make changes.</summary>
+        /// <remarks>Use <see cref="MetadataKvpValues"/> to see every value for each key.</remarks>
+        public Dictionary<string, string> MetadataKvps
+            => _metadataKvpValues?
+               .Where(kvp => kvp.Value.Count > 0)
+               .ToDictionary(kvp => kvp.Key, kvp => kvp.Value[kvp.Value.Count - 1]);
+
+        /// <summary>Metadata key-value pairs to publish, with every value for each key.</summary>
+        public IReadOnlyDictionary<string, IReadOnlyList<string>> MetadataKvpValues
+            => _metadataKvpValues?
+               .ToDictionary(kvp => kvp.Key, kvp => (IReadOnlyList<string>)kvp.Value.AsReadOnly());
+
+        Dictionary<string, List<string>> _metadataKvpValues;
+
         ModfileBuilder _modfileBuilder = null;
 
         public List<long> Dependencies { get; private set; } = new List<long>();
@@ -58,6 +74,7 @@ namespace Modio.Mods.Builder
         public bool Visible { get; private set;  }
         public ModMaturityOptions MaturityOptions { get; private set; }
         public ModCommunityOptions CommunityOptions { get; private set; }
+        public CreditOptions CreditOptions { get; private set; }
 
         MonetizationOptions _monetizationOptions;
         public bool IsMonetized { get; private set; }
@@ -84,7 +101,9 @@ namespace Modio.Mods.Builder
             Description = editTarget.Description;
             Tags = editTarget.Tags?.Select(tag => tag.ApiName).ToArray() ?? Array.Empty<string>();
             MetadataBlob = editTarget.MetadataBlob;
-            MetadataKvps = editTarget.MetadataKvps;
+            // Copy so builder edits don't mutate the EditTarget, which PublishMetadataKvps diffs against
+            _metadataKvpValues = editTarget.MetadataKvpValues?
+                .ToDictionary(kvp => kvp.Key, kvp => kvp.Value.ToList());
 
             _monetizationOptions = editTarget.IsMonetized
                 ? MonetizationOptions.Enabled | MonetizationOptions.Live
@@ -99,6 +118,12 @@ namespace Modio.Mods.Builder
             Price = editTarget.IsMonetized
                 ? (int)editTarget.Price
                 : 0;
+
+            YoutubeLinks = EditTarget.LastModObject.Media.Youtube;
+            SketchfabLinks = EditTarget.LastModObject.Media.Sketchfab;
+            MaturityOptions = (ModMaturityOptions)EditTarget.LastModObject.MaturityOption;
+            CommunityOptions = (ModCommunityOptions)EditTarget.LastModObject.CommunityOptions;
+            CreditOptions = (CreditOptions)EditTarget.LastModObject.CreditOptions;
         }
 
 #region Builder Methods
@@ -172,14 +197,82 @@ namespace Modio.Mods.Builder
             return this;
         }
         
-        /// <remarks>This will overwrite any Key entered with the corresponding value.</remarks>
+        /// <summary>Replaces all metadata on the mod with one value per key.</summary>
+        /// <remarks>Any key or value not in <paramref name="kvps"/> will be removed from the mod. Use
+        /// <see cref="SetMetadataKvpValues{TValues}"/> to set multiple values per key.</remarks>
         public ModBuilder SetMetadataKvps(Dictionary<string, string> kvps)
         {
-            foreach ((string key, string value) in kvps)
-                MetadataKvps[key] = value;
+            // Null is passed through so PublishMetadataKvps reports BAD_PARAMETER, as before
+            _metadataKvpValues = kvps?.ToDictionary(kvp => kvp.Key, kvp => new List<string> { kvp.Value, });
 
             _pendingChanges |= ChangeFlags.MetadataKvps;
             return this;
+        }
+
+        /// <summary>Sets one value for each key given, replacing any existing values for those keys.</summary>
+        /// <remarks>Keys not in <paramref name="kvps"/> are left unchanged. Use
+        /// <see cref="AppendMetadataKvpValues"/> to add a value without replacing existing ones.</remarks>
+        public ModBuilder AppendMetadataKvps(Dictionary<string, string> kvps)
+        {
+            _metadataKvpValues ??= new Dictionary<string, List<string>>();
+
+            foreach ((string key, string value) in kvps)
+                _metadataKvpValues[key] = new List<string> { value, };
+
+            _pendingChanges |= ChangeFlags.MetadataKvps;
+            return this;
+        }
+
+        /// <summary>Replaces all metadata on the mod, allowing multiple values per key.</summary>
+        /// <remarks>Any key or value not in <paramref name="kvps"/> will be removed from the mod. Duplicate values
+        /// for a key are ignored.</remarks>
+        public ModBuilder SetMetadataKvpValues<TValues>(IEnumerable<KeyValuePair<string, TValues>> kvps)
+            where TValues : IEnumerable<string>
+        {
+            _metadataKvpValues = new Dictionary<string, List<string>>();
+
+            foreach ((string key, TValues values) in kvps)
+                AddMetadataKvpValues(key, values);
+
+            _pendingChanges |= ChangeFlags.MetadataKvps;
+            return this;
+        }
+
+        /// <summary>Adds values to a key, keeping any values it already has.</summary>
+        /// <remarks>Values the key already has are ignored.</remarks>
+        public ModBuilder AppendMetadataKvpValues(string key, params string[] values)
+        {
+            _metadataKvpValues ??= new Dictionary<string, List<string>>();
+
+            AddMetadataKvpValues(key, values);
+
+            _pendingChanges |= ChangeFlags.MetadataKvps;
+            return this;
+        }
+
+        /// <summary>Removes one value from a key, keeping the key's other values.</summary>
+        public ModBuilder RemoveMetadataKvpValue(string key, string value)
+        {
+            if (_metadataKvpValues == null || !_metadataKvpValues.TryGetValue(key, out List<string> existing))
+                return this;
+
+            existing.Remove(value);
+
+            if (existing.Count == 0)
+                _metadataKvpValues.Remove(key);
+
+            _pendingChanges |= ChangeFlags.MetadataKvps;
+            return this;
+        }
+
+        void AddMetadataKvpValues(string key, IEnumerable<string> values)
+        {
+            if (!_metadataKvpValues.TryGetValue(key, out List<string> existing))
+                _metadataKvpValues[key] = existing = new List<string>();
+
+            foreach (string value in values)
+                if (!existing.Contains(value))
+                    existing.Add(value);
         }
 
         public ModBuilder SetLogo(string logoFilePath)
@@ -296,6 +389,78 @@ namespace Modio.Mods.Builder
             _pendingChanges |= ChangeFlags.Gallery;
             return this;
         }
+        
+        /// <summary>
+        /// Set the Youtube links for this mod, overwriting existing links on the mod.io API to just what's
+        /// uploaded.
+        /// </summary>
+        /// <param name="links">A collection of links to the Youtube videos.</param>
+        public ModBuilder SetYoutubeLinks(ICollection<string> links)
+        {
+            YoutubeLinks = links.ToArray();
+            _pendingChanges |= ChangeFlags.MediaLinks;
+            return this;
+        }
+
+        /// <summary>
+        /// Set the Youtube link for this mod, overwriting existing links on the mod.io API to just what's
+        /// uploaded.
+        /// </summary>
+        /// <param name="link">Link to the Youtube video.</param>
+        public ModBuilder SetYoutubeLink(string link) => SetYoutubeLinks(new[] { link, });
+
+        /// <summary>
+        /// Append the given Youtube links for this mod to the existing uploaded links.
+        /// </summary>
+        /// <param name="links">A collection of links to the Youtube videos.</param>
+        public ModBuilder AppendYoutubeLinks(ICollection<string> links)
+        {
+            YoutubeLinks = YoutubeLinks.Concat(links).ToArray();
+            _pendingChanges |= ChangeFlags.MediaLinks;
+            return this;
+        }
+
+        /// <summary>
+        /// Append the given Youtube link for this mod to the existing uploaded links.
+        /// </summary>
+        /// <param name="link">Link to the Youtube video.</param>
+        public ModBuilder AppendYoutubeLink(string link) => AppendYoutubeLinks(new[] { link, });
+        
+        /// <summary>
+        /// Set the Sketchfab links for this mod, overwriting existing links on the mod.io API to just what's
+        /// uploaded.
+        /// </summary>
+        /// <param name="links">A collection of links to the Sketchfab models.</param>
+        public ModBuilder SetSketchfabLinks(ICollection<string> links)
+        {
+            SketchfabLinks = links.ToArray();
+            _pendingChanges |= ChangeFlags.MediaLinks;
+            return this;
+        }
+
+        /// <summary>
+        /// Set the Sketchfab link for this mod, overwriting existing links on the mod.io API to just what's
+        /// uploaded.
+        /// </summary>
+        /// <param name="link">Link to the Sketchfab model.</param>
+        public ModBuilder SetSketchfabLink(string link) => SetSketchfabLinks(new[] { link, });
+
+        /// <summary>
+        /// Append the given Sketchfab links for this mod to the existing uploaded links.
+        /// </summary>
+        /// <param name="links">A collection of links to the Sketchfab models.</param>
+        public ModBuilder AppendSketchfabLinks(ICollection<string> links)
+        {
+            SketchfabLinks = SketchfabLinks.Concat(links).ToArray();
+            _pendingChanges |= ChangeFlags.MediaLinks;
+            return this;
+        }
+
+        /// <summary>
+        /// Append the given Sketchfab link for this mod to the existing uploaded links.
+        /// </summary>
+        /// <param name="link">Link to the Sketchfab model.</param>
+        public ModBuilder AppendSketchfabLink(string link) => AppendSketchfabLinks(new[] { link, });
 
         /// <remarks>Will overwrite existing dependencies.</remarks>
         public ModBuilder SetDependencies(ICollection<long> dependencies)
@@ -359,6 +524,20 @@ namespace Modio.Mods.Builder
         {
             CommunityOptions = communityOptions;
             _pendingChanges |= ChangeFlags.CommunityOptions;
+            return this;
+        }
+
+        public ModBuilder SetCreditOptions(CreditOptions creditOptions)
+        {
+            CreditOptions |= creditOptions;
+            _pendingChanges |= ChangeFlags.CreditOptions;
+            return this;
+        }
+
+        public ModBuilder OverwriteCreditOptions(CreditOptions creditOptions)
+        {
+            CreditOptions = creditOptions;
+            _pendingChanges |= ChangeFlags.CreditOptions;
             return this;
         }
 
@@ -463,7 +642,7 @@ namespace Modio.Mods.Builder
                 ModioLog.Error?.Log($"Can't publish mod [{Name}], mod must have the Name, Summary & Logo all filled before it can be added.");
                 return (new Error(ErrorCode.BAD_PARAMETER), null);
             }
-            
+
             (Error error, ModioAPIFileParameter logo) = TryGetLogoFileParameter();
 
             if (error)
@@ -483,6 +662,7 @@ namespace Modio.Mods.Builder
                     : null,
                 _pendingChanges.HasFlag(ChangeFlags.MaturityOptions) ? (long)MaturityOptions : null,
                 _pendingChanges.HasFlag(ChangeFlags.CommunityOptions) ? (long)CommunityOptions : null,
+                _pendingChanges.HasFlag(ChangeFlags.CreditOptions) ? (long)CreditOptions : null,
                 MetadataBlob,
                 Tags,
                 _pendingChanges.HasFlag(ChangeFlags.Homepage) ? Homepage : null
@@ -588,6 +768,7 @@ namespace Modio.Mods.Builder
                         : null,
                     _pendingChanges.HasFlag(ChangeFlags.MaturityOptions) ? (long)MaturityOptions : null,
                     _pendingChanges.HasFlag(ChangeFlags.CommunityOptions) ? (long)CommunityOptions : null,
+                    _pendingChanges.HasFlag(ChangeFlags.CreditOptions) ? (long)CreditOptions : null,
                     _pendingChanges.HasFlag(ChangeFlags.MetadataBlob) ? MetadataBlob : null,
                     _pendingChanges.HasFlag(ChangeFlags.Tags) ? Tags : null,
                     _pendingChanges.HasFlag(ChangeFlags.MonetizationConfig) ? (long)_monetizationOptions : null,
@@ -645,7 +826,7 @@ namespace Modio.Mods.Builder
                     return error;
                 }
                 
-                var requestBody = new AddModMediaRequest(file, sync);
+                var requestBody = new AddModMediaRequest(file, sync, null, null);
                 (error, _) = await ModioAPI.Media.AddModMedia(EditTarget.Id, requestBody);
             }
             else
@@ -661,35 +842,115 @@ namespace Modio.Mods.Builder
 
                 (error, _) = await ModioAPI.Media.DeleteModMedia(EditTarget.Id, deleteModMediaRequest);
             }
-            
-            
 
             if (error && !error.IsSilent)
                 ModioLog.Error?.Log($"Error publishing Gallery for {EditTarget.Name}: {error}");
+
+            return error;
+        }
+        
+        async Task<Error> PublishMediaLinks()
+        {
+            Error error = Error.None;
             
+            // If the arrays are empty, they've been set to empty intentionally
+            if (YoutubeLinks?.Length <= 0 || SketchfabLinks?.Length <= 0)
+            {
+                // If the array is null we want to ignore it, if its not null but 0 it means the links have been removed
+                string[] youtubeLinksToDelete = (YoutubeLinks?.Length ?? 1) <= 0 ? EditTarget.LastModObject.Media.Youtube : null;
+                string[] sketchFabLinksToDelete = (SketchfabLinks?.Length ?? 1) <= 0 ? EditTarget.LastModObject.Media.Sketchfab : null;
+
+                var deleteRequest = new DeleteModMediaRequest(
+                    null,
+                    youtubeLinksToDelete,
+                    sketchFabLinksToDelete
+                );
+                
+                if (deleteRequest.Youtube?.Length > 0
+                    || deleteRequest.Sketchfab?.Length > 0)
+                {
+                    (error, _) = await ModioAPI.Media.DeleteModMedia(EditTarget.Id, deleteRequest);
+                    
+                    if (error && !error.IsSilent)
+                        ModioLog.Error?.Log($"Error deleting Media links for {EditTarget.Name}: {error}");
+                }
+            }
+
+            if (YoutubeLinks?.Length > 0 || SketchfabLinks?.Length > 0)
+            {
+                var youtubeLinksToUpload = YoutubeLinks?.Where(link => !EditTarget.LastModObject.Media.Youtube.Contains(link))
+                                                .ToArray();
+                var sketchfabLinksToUpload = SketchfabLinks?.Where(link => !EditTarget.LastModObject.Media.Sketchfab.Contains(link))
+                                                       .ToArray();
+
+                if (youtubeLinksToUpload?.Length <= 0 && sketchfabLinksToUpload?.Length <= 0)
+                    return Error.None;
+                
+                var addRequest = new AddModMediaRequest(
+                    null,
+                    null,
+                    YoutubeLinks?.Length > 0 ? YoutubeLinks : null,
+                    SketchfabLinks?.Length > 0 ? SketchfabLinks : null
+                );
+                
+                (error, _) = await ModioAPI.Media.AddModMedia(EditTarget.Id, addRequest);
+
+                if (error && !error.IsSilent)
+                    ModioLog.Error?.Log($"Error adding Media links for {EditTarget.Name}: {error}");
+            }
+
             return error;
         }
 
         async Task<Error> PublishMetadataKvps()
         {
-            if (MetadataKvps is null)
+            if (_metadataKvpValues is null)
             {
                 ModioLog.Error?.Log($"Can't publish null MetadataKvps for mod {EditTarget.Name}");
                 return new Error(ErrorCode.BAD_PARAMETER);
             }
-            
-            var body = new AddModMetadataRequest(MetadataKvps
-                                                 .Select(kvp => $"{kvp.Key}:{kvp.Value}")
-                                                 .ToArray());
 
-            (Error error, _)
-                = await ModioAPI.Metadata.AddModKvpMetadata(EditTarget.Id, body);
+            // Diff on individual key:value pairs, so a changed value removes the old pair rather than leaving it on
+            // the server alongside the new one
+            string[] desiredPairs = ToMetadataPairs(_metadataKvpValues);
+            string[] currentPairs = ToMetadataPairs(EditTarget.MetadataKvpValues);
 
-            if (error && !error.IsSilent)
-                ModioLog.Error?.Log($"Error publishing MetadataKvps for {EditTarget.Name}: {error}");
+            string[] kvpsToAdd = desiredPairs.Except(currentPairs).ToArray();
+            string[] kvpsToRemove = currentPairs.Except(desiredPairs).ToArray();
+
+            Error error = Error.None;
+
+            if (kvpsToAdd.Length > 0)
+            {
+                var addBody = new AddModMetadataRequest(kvpsToAdd);
+
+                (error, _)
+                    = await ModioAPI.Metadata.AddModKvpMetadata(EditTarget.Id, addBody);
+
+                if (error && !error.IsSilent)
+                    ModioLog.Error?.Log($"Error adding MetadataKvps for {EditTarget.Name}: {error}");
+            }
+
+            if (!error && kvpsToRemove.Length > 0)
+            {
+                var removeBody = new DeleteModMetadataRequest(kvpsToRemove);
+
+                (error, _) = await ModioAPI.Metadata.DeleteModKvpMetadata(EditTarget.Id, removeBody);
+
+                if (error && !error.IsSilent)
+                    ModioLog.Error?.Log($"Error deleting MetadataKvps for {EditTarget.Name}: {error}");
+            }
 
             return error;
         }
+
+        static string[] ToMetadataPairs<TValues>(IEnumerable<KeyValuePair<string, TValues>> kvps)
+            where TValues : IEnumerable<string>
+            => kvps?
+               .SelectMany(kvp => kvp.Value.Select(value => $"{kvp.Key}:{value}"))
+               .Distinct()
+               .ToArray()
+               ?? Array.Empty<string>();
 
         async Task<Error> PublishDependencies()
         {
@@ -730,6 +991,7 @@ namespace Modio.Mods.Builder
                 null,
                 null,
                 null,
+                null,
                 (long)_monetizationOptions,
                 Price,
                 Stock,
@@ -741,7 +1003,7 @@ namespace Modio.Mods.Builder
             if (error && !error.IsSilent)
                 ModioLog.Error?.Log($"Error publishing Monetization changes for {EditTarget.Id}: {error}");
 
-            _pendingChanges &= ChangeFlags.MonetizationConfig;
+            _pendingChanges &= ~ChangeFlags.MonetizationConfig;
 
             return error;
         }
@@ -762,7 +1024,7 @@ namespace Modio.Mods.Builder
             else
                 ModioLog.Error?.Log($"Error creating mod monetization team for mod {EditTarget.Id}: {error}");
 
-            _pendingChanges &= ChangeFlags.MonetizationTeam;
+            _pendingChanges &= ~ChangeFlags.MonetizationTeam;
 
             return error;
         }
@@ -805,6 +1067,7 @@ namespace Modio.Mods.Builder
                 ChangeFlags.MonetizationConfig => PublishMonetization(),
                 ChangeFlags.MonetizationTeam   => PublishMonetizationTeam(),
                 ChangeFlags.Dependencies       => PublishDependencies(),
+                ChangeFlags.MediaLinks         => PublishMediaLinks(),
                 // The below are all covered by the Add/Edit endpoints, so should never be called
                 ChangeFlags.Name
                     or ChangeFlags.Summary
@@ -814,7 +1077,8 @@ namespace Modio.Mods.Builder
                     or ChangeFlags.Tags
                     or ChangeFlags.Visibility
                     or ChangeFlags.CommunityOptions
-                    or ChangeFlags.MaturityOptions 
+                    or ChangeFlags.MaturityOptions
+                    or ChangeFlags.CreditOptions
                     => throw new ArgumentException($"{flag} should be changed through the Mods endpoint"),
                 ChangeFlags.AddFlags 
                     or ChangeFlags.EditFlags 

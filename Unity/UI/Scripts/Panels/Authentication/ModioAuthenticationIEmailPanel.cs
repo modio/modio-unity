@@ -44,7 +44,7 @@ namespace Modio.Unity.UI.Panels.Authentication
         {
             ClosePanel();
 
-            await AuthenticationRequest(_emailField.text, _authService.AuthenticateWithoutEmailRequest());
+            await AuthenticationRequest(_emailField.text, _authService.AuthenticateWithoutEmailRequest(_emailField.text));
         }
 
         void OnCodeEntered(string code) {

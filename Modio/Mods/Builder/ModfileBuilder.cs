@@ -299,6 +299,7 @@ namespace Modio.Mods.Builder
             PlayStation4,
             PlayStation5,
             Switch,
+            Switch2,
             Oculus,
         }
 
@@ -314,6 +315,7 @@ namespace Modio.Mods.Builder
             Platform.PlayStation4 => "ps4",
             Platform.PlayStation5 => "ps5",
             Platform.Switch       => "switch",
+            Platform.Switch2      => "switch2",
             Platform.Oculus       => "oculus",
             _                     => string.Empty,
         };

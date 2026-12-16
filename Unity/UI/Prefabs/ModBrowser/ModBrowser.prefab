@@ -15458,18 +15458,6 @@ RectTransform:
     type: 3}
   m_PrefabInstance: {fileID: 1949268140390239992}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &5431672366606125284 stripped
-MonoBehaviour:
-  m_CorrespondingSourceObject: {fileID: 5795037843003754012, guid: cb6354bab817bfb42901c6b092277426,
-    type: 3}
-  m_PrefabInstance: {fileID: 1949268140390239992}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 3be66e9553844f51afaa1aa95a41cc01, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
 --- !u!1001 &2595730232575059397
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -15697,6 +15685,11 @@ PrefabInstance:
       propertyPath: m_Navigation.m_SelectOnDown
       value: 
       objectReference: {fileID: 1533686985113633634}
+    - target: {fileID: 815371777398710928, guid: c1f8c19d52ccd4947976fb6b911a52d9,
+        type: 3}
+      propertyPath: _hideIfNoListener
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 852465871580428310, guid: c1f8c19d52ccd4947976fb6b911a52d9,
         type: 3}
       propertyPath: m_AnchorMax.y
@@ -18592,6 +18585,21 @@ PrefabInstance:
         type: 3}
       propertyPath: m_AnchoredPosition.y
       value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6797733118193975582, guid: c1f8c19d52ccd4947976fb6b911a52d9,
+        type: 3}
+      propertyPath: m_OnClick.m_PersistentCalls.m_Calls.Array.data[0].m_Target
+      value: 
+      objectReference: {fileID: 5721830159610790122}
+    - target: {fileID: 6797733118193975582, guid: c1f8c19d52ccd4947976fb6b911a52d9,
+        type: 3}
+      propertyPath: m_OnClick.m_PersistentCalls.m_Calls.Array.data[0].m_MethodName
+      value: ClosePanel
+      objectReference: {fileID: 0}
+    - target: {fileID: 6797733118193975582, guid: c1f8c19d52ccd4947976fb6b911a52d9,
+        type: 3}
+      propertyPath: m_OnClick.m_PersistentCalls.m_Calls.Array.data[0].m_TargetAssemblyTypeName
+      value: Modio.Unity.UI.Panels.ModioPanelBase, Modio.Unity.UI
       objectReference: {fileID: 0}
     - target: {fileID: 6816474981887681619, guid: c1f8c19d52ccd4947976fb6b911a52d9,
         type: 3}
@@ -27197,26 +27205,6 @@ PrefabInstance:
       propertyPath: m_TargetGraphic
       value: 
       objectReference: {fileID: 1533686984763153726}
-    - target: {fileID: 5500472361476054727, guid: fa0b0cae0224a204faaf500c2c3eb368,
-        type: 3}
-      propertyPath: _onError.m_PersistentCalls.m_Calls.Array.data[0].m_Target
-      value: 
-      objectReference: {fileID: 1533686983521906647}
-    - target: {fileID: 5500472361476054727, guid: fa0b0cae0224a204faaf500c2c3eb368,
-        type: 3}
-      propertyPath: _onOffline.m_PersistentCalls.m_Calls.Array.data[0].m_Target
-      value: 
-      objectReference: {fileID: 1533686983521906647}
-    - target: {fileID: 5500472361476054727, guid: fa0b0cae0224a204faaf500c2c3eb368,
-        type: 3}
-      propertyPath: _onError.m_PersistentCalls.m_Calls.Array.data[0].m_MethodName
-      value: OpenPanel
-      objectReference: {fileID: 0}
-    - target: {fileID: 5500472361476054727, guid: fa0b0cae0224a204faaf500c2c3eb368,
-        type: 3}
-      propertyPath: _onOffline.m_PersistentCalls.m_Calls.Array.data[0].m_MethodName
-      value: OpenPanel
-      objectReference: {fileID: 0}
     - target: {fileID: 5500472361476054744, guid: fa0b0cae0224a204faaf500c2c3eb368,
         type: 3}
       propertyPath: m_Pivot.x

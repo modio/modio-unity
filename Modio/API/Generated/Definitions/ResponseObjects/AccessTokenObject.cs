@@ -15,19 +15,24 @@ namespace Modio.API.SchemaDefinitions{
         public readonly string AccessToken;
         /// <summary>Unix timestamp of the date this token will expire. Default is one year from issue date. See [Access Token Lifetime &amp; Expiry](#making-requests).</summary>
         public readonly long DateExpires;
+        /// <summary>Refresh token, returned only by login flows that support it. Exchange it at POST oauth/token with grant_type=refresh_token for a fresh access token.</summary>
+        public readonly string RefreshToken;
 
         /// <param name="code">HTTP Response Code.</param>
         /// <param name="accessToken">The user's access token.</param>
         /// <param name="dateExpires">Unix timestamp of the date this token will expire. Default is one year from issue date. See [Access Token Lifetime &amp; Expiry](#making-requests).</param>
+        /// <param name="refreshToken">Refresh token, returned only by login flows that support it. Exchange it at POST oauth/token with grant_type=refresh_token for a fresh access token.</param>
         [JsonConstructor]
         public AccessTokenObject(
             long code,
             string access_token,
-            long date_expires
+            long date_expires,
+            string refresh_token
         ) {
             Code = code;
             AccessToken = access_token;
             DateExpires = date_expires;
+            RefreshToken = refresh_token;
         }
     }
 }

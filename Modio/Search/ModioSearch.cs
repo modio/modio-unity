@@ -495,9 +495,18 @@ namespace Modio.Search
 
                         if((data.CommunityOptions & GameCommunityOptions.DisableCarousels) != 0)
                             break;
+                        
 
                         if (LastSearchSettingsFrom is IModioSearchCarouselProvider carouselProvider)
                         {
+                            if(error)
+                            {
+                                //Set to an empty array explicitly; null will use the fallback (legacy) carousels. Improves offline errors and such
+                                carouselProvider.Carousels = Array.Empty<(IModioSearchSettings, CarouselStyle)>();
+                                
+                                break;
+                            }
+                            
                             var carousels = data.FeaturedContent.Where(mfc => mfc.Enabled).Select(gtc =>
                                 {
                                     var featuredContentSearchSettings = new FeaturedContentSearchSettings(gtc);

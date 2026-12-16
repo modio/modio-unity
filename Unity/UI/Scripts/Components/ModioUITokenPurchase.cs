@@ -104,7 +104,17 @@ namespace Modio.Unity.UI.Components
             (Error error, PortalSku[] skus) = await skuProvider.GetCurrencyPackSkus();
             _showWhileSearching.SetActive(false);
 
-            if (error) ModioLog.Error?.Log(error);
+            if (error)
+            {
+                ModioLog.Error?.Log($"Error getting token packs: {error}");
+                return;
+            }
+
+            if (skus == null)
+            {
+                ModioLog.Error?.Log($"Error getting token packs: null SKUs returned");
+                return;
+            }
 
             ShowTokenPacks(skus.OrderBy(sku => sku.Value));
         }
