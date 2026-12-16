@@ -12,7 +12,7 @@ slug: /unity/unity-introduction
 [![Unity 3D](https://img.shields.io/badge/Unity-2021.3+-lightgrey.svg)](https://unity3d.com)
 
 > [!IMPORTANT]  
-> This is a new &amp; improved version of the mod.io Unity plugin! You can find the old version (known as V2) on the [legacy-v2](https://github.com/modio/modio-unity/tree/legacy/v2) branch. This version doesn't currently have support for all platforms, you can see in [Platform Support](#platform-support) when each platform is expected to be available.
+> This is a new &amp; improved version of the mod.io Unity plugin! You can find the old version (known as V2) on the [legacy-v2](https://github.com/modio/modio-unity/tree/legacy/v2) branch.
 
 Welcome to the mod.io Unity Engine plugin [repository](https://github.com/modio/modio-unity)!
 
